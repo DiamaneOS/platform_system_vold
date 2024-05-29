@@ -151,6 +151,8 @@ interface IVold {
     boolean setWriteBoosterBufferOn(boolean enable);
     int getWriteBoosterLifeTimeEstimate();
 
+    @utf8InCpp String[] checkNonCeStorageKeys();
+
     /**
      * Controls the space allocated for F2FS dynamic device aliasing.
      *
