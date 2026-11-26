@@ -157,6 +157,7 @@ cc_library_static {
         "fs/F2fs.cpp",
         "fs/Fsvm.cpp",
         "fs/FsvmDrive.cpp",
+        "fs/FsvmTable.cpp",
         "fs/Vfat.cpp",
         "model/Disk.cpp",
         "model/DiskFsvm.cpp",
@@ -313,6 +314,13 @@ cc_atomslog_library_static {
         "android.os.statsbootstrap_aidl-cpp",
         "libstatsbootstrap",
     ],
+}
+
+// DiamaneOS: the partition tables vold writes itself (fs/FsvmTable.cpp), for its host test.
+filegroup {
+    name: "vold_fsvm_table_src",
+    srcs: ["fs/FsvmTable.cpp"],
+    visibility: ["//system/vold/tests"],
 }
 
 // DiamaneOS: vold's parser of fsvmd's probe report (fs/Fsvm.cpp ParseLayout with its constants and helpers), cut
