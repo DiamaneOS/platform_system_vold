@@ -150,12 +150,13 @@ static std::map<pid_t, std::string> sSlotOf;
 static std::map<pid_t, unique_fd> sRepairPipes;
 
 /*
- * Room for a protected VM. The hypervisor refuses a VM at its start when the pieces of memory lent and shared by all
- * running VMs together pass its budget. The kernel keeps that total (vm_pieces) and refuses a lend that would pass
- * vm_pieces_max, the budget's one setting, before the hypervisor sees it. A VM whose memory comes from the boot pool
- * costs a few pieces, one on ordinary memory thousands. So a VM of vold's starts when the pool has room for it, or when
- * the pieces left could hold it on ordinary memory: the kernel then decides with the real count, and fsvmd reports a
- * VM refused at its start as kExitNoRoom. Read in Spawn under vold's lock, so a drive and an OBB image never race.
+ * Room for a protected VM. The hypervisor refuses a VM at its start when the pieces or ARM64 stage-2 L3 page tables of
+ * memory lent and shared by all running VMs together pass its heap budget. The kernel keeps both totals (vm_pieces and
+ * vm_l3_tables) and refuses a lend that would pass vm_pieces_max or vm_l3_max before the hypervisor sees it. A VM whose
+ * memory comes from the boot pool costs a few pieces and 0 L3 tables, one on ordinary memory many. So a VM of vold's
+ * starts when the pool has room for it, or when both budgets have room on ordinary memory: the kernel then decides with
+ * the real counts, and fsvmd reports a VM refused at its start as kExitNoRoom. Read in Spawn under vold's lock, so a
+ * drive and an OBB image never race.
  */
 static constexpr const char* kPoolDir = "/sys/class/misc/gunyah_vm_pool/";
 /* What a VM of vold's takes from the pool besides its RAM: the firmware region and its bounce buffers. */
@@ -187,21 +188,29 @@ static bool ReadPoolValue(const char* name, uint64_t* value) {
 }
 
 /* Whether a VM of `mib` MiB may start now, and why not in `why`: room in the pool, or else ordinary memory while the
- * kernel's real count of pieces of all VMs has room. The kernel makes an ordinary-memory VM's file in large blocks,
- * counts its pieces and refuses it when they pass vm_pieces_max, and a VM refused at its start waits for room like
- * one refused here. A kernel without the pool or its piece count leaves the decision to the start itself. */
+ * kernel's real counts of pieces and stage-2 L3 tables of all VMs both have room. The kernel makes an ordinary-memory
+ * VM's file in large blocks, counts its pieces and L3 tables and refuses it when they pass vm_pieces_max or vm_l3_max,
+ * and a VM refused at its start waits for room like one refused here. A kernel without the pool or its counters leaves
+ * the decision to the start itself. */
 static bool RoomFor(uint64_t mib, std::string* why) {
-    uint64_t freeBytes = 0, reserved = 0, pieces = 0, max = 0;
+    uint64_t freeBytes = 0, reserved = 0, pieces = 0, max = 0, l3 = 0, l3Max = 0;
     const bool pool = ReadPoolValue("free_bytes", &freeBytes);
     // The room the pool keeps for the decode service's VM while that VM is not in it (kernel reserved_bytes).
     ReadPoolValue("reserved_bytes", &reserved);
     freeBytes = freeBytes > reserved ? freeBytes - reserved : 0;
     if (pool && freeBytes >= (mib + kVmExtraMiB) << 20) return true;
-    if (!ReadPoolValue("vm_pieces", &pieces) || !ReadPoolValue("vm_pieces_max", &max)) return true;
-    if (pieces < max) return true;
-    *why = "the pool has " + std::to_string(freeBytes >> 20) + " MiB free of " + std::to_string(mib + kVmExtraMiB) +
-           " MiB needed, and all VMs hold " + std::to_string(pieces) + " of " + std::to_string(max) + " pieces";
-    return false;
+    if (ReadPoolValue("vm_pieces", &pieces) && ReadPoolValue("vm_pieces_max", &max) && pieces >= max) {
+        *why = "the pool has " + std::to_string(freeBytes >> 20) + " MiB free of " + std::to_string(mib + kVmExtraMiB) +
+               " MiB needed, and all VMs hold " + std::to_string(pieces) + " of " + std::to_string(max) + " pieces";
+        return false;
+    }
+    if (ReadPoolValue("vm_l3_tables", &l3) && ReadPoolValue("vm_l3_max", &l3Max) && l3 >= l3Max) {
+        *why = "the pool has " + std::to_string(freeBytes >> 20) + " MiB free of " + std::to_string(mib + kVmExtraMiB) +
+               " MiB needed, and all VMs hold " + std::to_string(l3) + " of " + std::to_string(l3Max) +
+               " stage-2 L3 tables";
+        return false;
+    }
+    return true;
 }
 /* A drive waits for room: OBB images then never take room before it. */
 static std::atomic<bool> sDrivesWait{false};
