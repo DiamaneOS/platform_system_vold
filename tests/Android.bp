@@ -93,6 +93,30 @@ cc_test_host {
     test_suites: ["general-tests"],
 }
 
+// DiamaneOS: when a VM of vold's may start after one was refused for room, and how a repair waits for room
+// (fs/FsvmRoom.cpp), on the host.
+cc_test_host {
+    name: "vold_fsvm_room_test",
+    srcs: [
+        "FsvmRoom_test.cpp",
+        ":vold_fsvm_room_src",
+    ],
+    include_dirs: ["system/vold"],
+    header_libs: [
+        "libcutils_headers",
+        "libutils_headers",
+    ],
+    static_libs: [
+        "libbase",
+        "liblog",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    test_suites: ["general-tests"],
+}
+
 // DiamaneOS: the partition tables vold writes on a card or USB drive the filesystem VM serves (fs/FsvmTable.cpp),
 // byte for byte against what sgdisk wrote for the same requests on scratch image files (FsvmTableRef.inc, from
 // fsvm_table_ref.py), on the host.
