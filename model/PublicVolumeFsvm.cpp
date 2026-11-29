@@ -25,7 +25,9 @@
 #include "Utils.h"
 #include "VolumeManager.h"
 #include "fs/Fsvm.h"
+#include "fs/FsvmChild.h"
 #include "fs/FsvmDrive.h"
+#include "fs/FsvmRoom.h"
 
 #include <android-base/logging.h>
 #include <android-base/unique_fd.h>
@@ -114,11 +116,12 @@ pid_t PublicVolume::startRepairInVm(pid_t serving) {
     return startOwnRepairInVm(false);
 }
 
-pid_t PublicVolume::repairLargerInVm(pid_t repairPid) {
-    // DiamaneOS: the check did not finish in the VM vold admitted (fsvm::kExitRepairLarger): the largest one now.
+pid_t PublicVolume::repairAgainInVm(pid_t repairPid, bool largest) {
+    // DiamaneOS: the check did not finish in the VM vold admitted (fsvm::kExitRepairLarger): the largest one now. Or
+    // its VM was refused for room (fsvm::kExitNoRoom): the same size again.
     if (repairPid != mRepairPid || mDrive) return -1;
     mRepairPid = -1;
-    return startOwnRepairInVm(true);
+    return startOwnRepairInVm(largest);
 }
 
 pid_t PublicVolume::startOwnRepairInVm(bool largest) {
@@ -299,22 +302,35 @@ void PublicVolume::onCheckDone(pid_t serving, char state) {
                 std::unique_lock<std::mutex> lock(VolumeManager::Instance()->getLock());
                 auto vol = VolumeManager::Instance()->findVolume(id);
                 if (!vol || vol->getType() != Type::kPublic) return;
-                pid_t repair = static_cast<PublicVolume*>(vol.get())->startRepairInVm(serving);
+                auto* pub = static_cast<PublicVolume*>(vol.get());
+                // The size of the first repair VM (fsvm::StartRepair), which a refusal for room asks for again.
+                const uint64_t firstMib = fsvm::RepairVmMib(pub->mFsType, 0);
+                pid_t repair = pub->startRepairInVm(serving);
                 if (repair == -1) return;
                 lock.unlock();
                 // A drive's repair token is never a pid (fsvm::Drive::startRepair).
                 int rc = repair < 0 ? fsvm::WaitDriveRepair(repair) : fsvm::WaitRepair(repair);
-                if (rc == fsvm::kExitRepairLarger && repair > 0) {
-                    // Room for the largest VM first (an OBB image's VM may stop for it in Spawn), for a while.
-                    for (int i = 0; i < kRepairRoomWaits && !fsvm::RoomForVm(fsvm::kMaxRepairVmMib); i++) sleep(1);
-                    lock.lock();
-                    vol = VolumeManager::Instance()->findVolume(id);
-                    if (!vol || vol->getType() != Type::kPublic) return;
-                    pid_t larger = static_cast<PublicVolume*>(vol.get())->repairLargerInVm(repair);
-                    if (larger == -1) return;
-                    lock.unlock();
-                    repair = larger;
-                    rc = fsvm::WaitRepair(repair);
+                if (repair > 0) {
+                    // The largest VM when the check did not finish, the same size again when its VM was refused for
+                    // room: after room for it and an OBB image's VM stopped for it, for kRepairRoomWaits seconds.
+                    fsvm::RepairHooks hooks;
+                    hooks.run = [&](bool largest, int* ended) {
+                        lock.lock();
+                        auto current = VolumeManager::Instance()->findVolume(id);
+                        if (!current || current->getType() != Type::kPublic) return false;
+                        pid_t again = static_cast<PublicVolume*>(current.get())->repairAgainInVm(repair, largest);
+                        if (again == -1) return false;
+                        lock.unlock();
+                        repair = again;
+                        *ended = fsvm::WaitRepair(repair);
+                        return true;
+                    };
+                    hooks.room = [firstMib](bool largest) {
+                        return fsvm::RoomForVm(largest ? fsvm::kMaxRepairVmMib : firstMib);
+                    };
+                    hooks.stopObb = [] { fsvm::NoRoomForDrive(); };
+                    hooks.pause = [] { sleep(1); };
+                    if (!fsvm::RepairWithRoom(rc, kRepairRoomWaits, hooks, &rc)) return;
                 }
                 lock.lock();
                 vol = VolumeManager::Instance()->findVolume(id);
