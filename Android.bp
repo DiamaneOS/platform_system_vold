@@ -157,6 +157,7 @@ cc_library_static {
         "fs/F2fs.cpp",
         "fs/Fsvm.cpp",
         "fs/FsvmDrive.cpp",
+        "fs/FsvmRoom.cpp",
         "fs/FsvmTable.cpp",
         "fs/Vfat.cpp",
         "model/Disk.cpp",
@@ -314,6 +315,13 @@ cc_atomslog_library_static {
         "android.os.statsbootstrap_aidl-cpp",
         "libstatsbootstrap",
     ],
+}
+
+// DiamaneOS: when a VM of vold's may start after one was refused for room (fs/FsvmRoom.cpp), for its host test.
+filegroup {
+    name: "vold_fsvm_room_src",
+    srcs: ["fs/FsvmRoom.cpp"],
+    visibility: ["//system/vold/tests"],
 }
 
 // DiamaneOS: the partition tables vold writes itself (fs/FsvmTable.cpp), for its host test.
