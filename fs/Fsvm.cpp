@@ -135,6 +135,13 @@ int64_t NowMs() {
     return ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
 }
 
+int16_t UtcOffsetMinutes() {
+    time_t now = time(nullptr);
+    struct tm local;
+    if (!localtime_r(&now, &local)) return 0;
+    return static_cast<int16_t>(local.tm_gmtoff / 60);
+}
+
 /*
  * fsvmd runs through init's fsvmd service (vendor/diamaneos fsvm/fsvmd/fsvmd.rc), as its slot's own user without
  * capabilities: vold holds neither setuid nor setgid, and changes no ids. Each fsvmd has one connection to the
@@ -773,13 +780,15 @@ status_t Mount(Volume&& v, pid_t* pid, bool* servedReadOnly, bool* checking) {
     std::vector<std::string> args;
     if (v.obb) {
         args = {"--obb", "--volume", v.volumeId, "--gid", std::to_string(v.gid), "--disk-bytes",
-                std::to_string(v.diskBytes), "--block-size", "512"};
+                std::to_string(v.diskBytes), "--block-size", "512", "--time-offset",
+                std::to_string(UtcOffsetMinutes())};
     } else {
         args = {"--volume", v.volumeId, "--gid", std::to_string(v.gid), "--disk-bytes", std::to_string(v.diskBytes),
                 "--block-size", std::to_string(v.blockSize),
                 "--partition", std::to_string(v.part.index), "--start", std::to_string(v.part.start),
                 "--length", std::to_string(v.part.length), "--fs", v.part.fsType.empty() ? "-" : v.part.fsType,
-                "--meta-bytes", std::to_string(v.part.metaBytes), "--owner-uid", std::to_string(v.ownerUid)};
+                "--meta-bytes", std::to_string(v.part.metaBytes), "--owner-uid", std::to_string(v.ownerUid),
+                "--time-offset", std::to_string(UtcOffsetMinutes())};
         if (v.readOnly) args.push_back("--read-only");
     }
     // Admitted by the size fsvmd gives the VM: an OBB image's from its size, a volume's smallest serving VM.

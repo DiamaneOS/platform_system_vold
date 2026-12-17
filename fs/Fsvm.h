@@ -189,6 +189,10 @@ int WaitRepair(pid_t pid);
 /* Milliseconds of CLOCK_BOOTTIME. */
 int64_t NowMs();
 
+/* Minutes east of UTC now, which a FAT volume's times are read and written in (fsvmd --time-offset, ATTACH): FAT stores
+ * local times, and stock vold mounts it with this offset (fs/Vfat.cpp currentUtcOffsetMinutes). */
+int16_t UtcOffsetMinutes();
+
 /* Asks fsvmd to write its volume back and end, with the full time for it, without waiting: several volumes of a disk
  * that goes write back together, and each Stop then finds its fsvmd done. */
 void RequestWriteBack(pid_t pid);

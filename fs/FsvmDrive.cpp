@@ -614,8 +614,8 @@ status_t Drive::attach(const Part& p, gid_t gid, uid_t ownerUid, const std::stri
         return true;
     };
     int value = -1;
-    status_t res = request(StringPrintf("ATTACH %d %u %u %d %s %s", k, gid, ownerUid, fixedReadOnly ? 1 : 0,
-                                        p.fsType.c_str(), volumeId.c_str()),
+    status_t res = request(StringPrintf("ATTACH %d %u %u %d %s %d %s", k, gid, ownerUid, fixedReadOnly ? 1 : 0,
+                                        p.fsType.c_str(), UtcOffsetMinutes(), volumeId.c_str()),
                            {fuse.get(), readyWrite.get()}, 'A', k, true, kStartMs, &value);
     fuse.reset();
     readyWrite.reset();
